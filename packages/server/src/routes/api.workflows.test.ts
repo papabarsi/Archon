@@ -253,6 +253,38 @@ describe('GET /api/workflows/:name', () => {
     }
   });
 
+  test('returns home-scoped workflow with source:global when file exists in ~/.archon/workflows/', async () => {
+    const testArchonHome = join(tmpdir(), `archon-home-get-${Date.now()}`);
+    const homeWorkflowsDir = join(testArchonHome, 'workflows');
+    await mkdir(homeWorkflowsDir, { recursive: true });
+    await writeFile(
+      join(homeWorkflowsDir, 'my-global.yaml'),
+      'name: my-global\ndescription: A global workflow\nnodes:\n  - id: plan\n    command: plan\n'
+    );
+    process.env.ARCHON_HOME = testArchonHome;
+
+    try {
+      const app = createTestApp();
+      registerApiRoutes(app, {} as WebAdapter, {} as ConversationLockManager);
+
+      // No cwd, no codebases — must fall through project tier and find home-scoped file.
+      mockListCodebases.mockImplementationOnce(async () => []);
+      const response = await app.request('/api/workflows/my-global');
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        source: string;
+        filename: string;
+        workflow: { name: string };
+      };
+      expect(body.source).toBe('global');
+      expect(body.filename).toBe('my-global.yaml');
+      expect(body.workflow).toBeDefined();
+    } finally {
+      delete process.env.ARCHON_HOME;
+      await rm(testArchonHome, { recursive: true, force: true });
+    }
+  });
+
   test('returns WorkflowDefinition shape with expected top-level fields', async () => {
     const app = createTestApp();
     registerApiRoutes(app, {} as WebAdapter, {} as ConversationLockManager);
